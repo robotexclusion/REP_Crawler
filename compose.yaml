@@ -16,4 +16,4 @@ services:
       REP_MAX_META_TOTAL_BYTES: "8192"
     volumes:
       - ./data:/app/data
-    command: ["--autorun", "--max-domains", "1000"]
+    command: ["main.py", "--autorun", "--max-domains", "1000"]

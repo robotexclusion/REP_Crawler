@@ -15,4 +15,5 @@ RUN mkdir -p /app/data
 
 VOLUME ["/app/data"]
 
-ENTRYPOINT ["python", "main.py"]
+ENTRYPOINT ["python"]
+CMD ["main.py"]
