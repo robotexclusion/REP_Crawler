@@ -1,11 +1,12 @@
 #Program for output sampling for verification  of results
 
 import argparse
+import asyncio
 import csv
 import random
 import sqlite3
 from pathlib import Path
-
+from src.recall import *
 from src.r2 import upload_data
 
 #define the columns for the output sample
@@ -21,6 +22,7 @@ SAMPLE_COLUMNS = [
     "completed", "parse_errors", "lines", "comments", "blank_lines",
     "user_agents", "directives", "diagnostics", "meta_tags",
 ]
+
 
 #func for arg parsing
 def setup_arg_parser():
@@ -38,6 +40,10 @@ def setup_arg_parser():
     selection.add_argument(
         "-m", "--multiple", nargs="+", metavar="CRAWL_ID",
         help="Generate aligned samples for two or more crawls.",
+    )
+    selection.add_argument(
+    "-r", "--recall", metavar="CRAWL_ID",
+    help="Re-run a sample of a previous crawl.",
     )
     parser.add_argument(
         "-v", "--seedvalue", type=int,
@@ -385,8 +391,55 @@ def multiple_crawl_validation(seed_value, num_samples, base_dir, crawl_ids):
     upload_validation_file(comparison_path)
     return comparison_path
 
+#validation by running crawl again
+async def recall_validation(seed_value, num_samples, base_dir, crawl_id):
+    print(
+        f"Re-running validation sample for crawl {crawl_id}...",
+        flush=True,
+    )
+
+
+    connection, _ = connect_crawl(base_dir, crawl_id)
+    try:
+        ensure_validation_indexes(connection)
+        recalled_domains = [
+            (row[0], row[1])
+            for row in connection.execute(
+                """
+                SELECT fetches.tranco_rank,
+                       master_domains.master_domain_names.domain_name
+                FROM fetches
+                JOIN domains ON fetches.domain_id = domains.domain_id
+                JOIN master_domains.master_domain_names ON
+                    domains.master_domain_id =
+                    master_domain_names.master_domain_id
+                WHERE fetches.crawl_id = ?
+                  AND fetches.completed = 1
+                GROUP BY master_domains.master_domain_names.domain_name
+                ORDER BY master_domains.master_domain_names.domain_name
+                """,
+                (crawl_id,),
+            )
+        ]
+    finally:
+        connection.close()
+
+    if not recalled_domains:
+        print("No completed domains available for recall.")
+        return None
+
+    indices = sample_indices(len(recalled_domains), num_samples, seed_value)
+    domain_list = [recalled_domains[index] for index in indices]
+
+    print(
+        f"Selected {len(domain_list)} domains from crawl {crawl_id}."
+    )
+    await recall(domain_list, len(domain_list), seed_value)
+    return domain_list
+
+
 #main func
-def main():
+async def main():
     args = setup_arg_parser()
     validate_sample_size(args.numsamples)
     seed_value = (
@@ -401,6 +454,10 @@ def main():
         single_crawl_validation(
             seed_value, args.numsamples, args.data_dir, args.single
         )
+    elif args.recall:
+        await recall_validation(
+            seed_value, args.numsamples, args.data_dir, args.recall
+        )
     else:
         crawl_ids = parse_crawl_ids(args.multiple)
         multiple_crawl_validation(
@@ -409,4 +466,4 @@ def main():
 
 #run
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

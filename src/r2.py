@@ -169,6 +169,7 @@ def upload_crawl(crawl_id, base_dir):
     files_to_upload = []
     files_to_upload.extend(crawl_dir.rglob("*.csv"))
     files_to_upload.extend(crawl_dir.rglob("*.sqlite"))
+    files_to_upload.extend(base_dir.glob("*.txt"))
     files_to_upload.extend(base_dir.glob("*.csv"))
     files_to_upload.extend(base_dir.glob("*.sqlite"))
 

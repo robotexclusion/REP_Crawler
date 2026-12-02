@@ -74,6 +74,7 @@ For `validation.py`:
 
 - `-s [crawl id], --single [crawl id]` generates a validation sample for one web crawl.
 - `-m [crawl id] [crawl id] ... , --multiple [crawl id] [crawl id] ...` generates samples for multiple web crawls so changes can be compared by domain.
+- `-r [crawl id], --recall [crawl id]` samples a previous crawl's domains and runs them again
 - `-v [random seed], --seedvalue [random seed]` To set a specific seed value if needed. A random seed is used by default.
 - `-n [value], --numsamples [value]` sets the number of domains to sample. Defaults to 100
 - `-d [path], --datadir [path]` sets the root data directory.Defaults to `./data`.
