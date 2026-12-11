@@ -585,7 +585,9 @@ async def run_crawl(
     conn, master_conn, parsed_conn, crawl_id, total_domains, completed_count
 ):
     timeout = aiohttp.ClientTimeout(
-        total=TIMEOUT
+        total=None,
+        sock_connect=TIMEOUT,
+        sock_read=TIMEOUT,
     )
 
     #put limits on concurrency and connections
