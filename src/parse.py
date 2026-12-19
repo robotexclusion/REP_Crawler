@@ -262,7 +262,7 @@ class StreamingRobotParser:
         self.group_has_directive = directive in RFC9309_RULES
 
     #finalize parsing, file related issues
-    def finish(self, truncated=False):
+    def finish(self, truncated=False, truncation_message=None):
         tail = self.decoder.decode(b"", final=True)
         if tail.count("\ufffd"):
             self.diagnostic(
@@ -275,7 +275,8 @@ class StreamingRobotParser:
         if truncated:
             self.diagnostic(
                 "TRUNCATED_RESPONSE", "error", None, None, None,
-                "Response exceeded the configured safety limit."
+                truncation_message
+                or "Response exceeded the configured safety limit."
             )
         self.cursor.execute(
             """INSERT OR REPLACE INTO files(

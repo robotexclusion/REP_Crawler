@@ -19,6 +19,7 @@ MAX_HTML_BYTES = int(os.environ.get("REP_MAX_HTML_BYTES", 2 * 1024 * 1024))
 MAX_META_TAGS = int(os.environ.get("REP_MAX_META_TAGS", 200))
 MAX_META_TAG_VALUE_BYTES = int(os.environ.get("REP_MAX_META_TAG_VALUE_BYTES", 8192))
 MAX_META_TOTAL_BYTES = int(os.environ.get("REP_MAX_META_TOTAL_BYTES", 8192))
+MAX_DOMAIN_CRAWL_SECONDS = 120
 ROBOTS_DIRECTIVE_PATTERN = re.compile(
     rb"(?im)^[ \t]*(?:user-agent|allow|disallow|crawl-delay|host|clean-param)[ \t]*:"
 )
@@ -220,12 +221,14 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
     #check https and http connections
     for protocol in protocols:
         url = f"{protocol}://{domain}"
+        index_attempt_status = None
         try:
             async with session.get(
                 url,
                 allow_redirects=True
             ) as response:
                 #Server answered
+                index_attempt_status = response.status
                 index_response_status = response.status
                 index_content_type = get_content_type(response)
                 if response.status == 200:
@@ -250,24 +253,38 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
             asyncio.TimeoutError,
         ) as e:
             index_error = exception_message(e)
-            continue
+            index_last_exception = index_error
+            if index_attempt_status is None:
+                continue
+            if (
+                index_attempt_status == 200
+                and "text/html" in index_content_type
+            ):
+                index_truncated = True
+                meta_tags_truncated = True
+            break
 
         except Exception as e:
             index_exception = exception_message(e)
+            index_last_exception = index_exception
             break
 
     #check for robots.txt subdomain
     #check https and http connections
     for protocol in protocols:
         url = f"{protocol}://{domain}/robots.txt"
-        start = time.time()
+        start = time.monotonic()
+        attempt_status = None
+        attempt_redirect_count = None
+        attempt_robot_bytes = 0
         try:
             async with session.get(
                 url,
                 allow_redirects=True
             ) as response:
-                elapsed = (time.time() - start) * 1000
+                attempt_status = response.status
                 redirect_count = len(response.history)
+                attempt_redirect_count = redirect_count
 
                 if redirect_count > 5:
                     return {
@@ -278,7 +295,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                         "index_content_type": index_content_type,
                         "index_truncated": index_truncated,
                         "content": None,
-                        "time": elapsed,
+                        "time": (time.monotonic() - start) * 1000,
                         "exception": (
                             "robots.txt response followed more than 5 redirects"
                         ),
@@ -315,7 +332,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                                     "index_content_type": index_content_type,
                                     "index_truncated": index_truncated,
                                     "content": None,
-                                    "time": elapsed,
+                                    "time": (time.monotonic() - start) * 1000,
                                     "exception": (
                                         "robots.txt response at "
                                         f"{response.url} did not contain a "
@@ -337,6 +354,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                         if on_robot_chunk and accepted:
                             await on_robot_chunk(accepted)
                         received_bytes += len(accepted)
+                        attempt_robot_bytes = received_bytes
                         if len(accepted) < len(chunk):
                             truncated = True
                             break
@@ -352,7 +370,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                                 "index_content_type": index_content_type,
                                 "index_truncated": index_truncated,
                                 "content": None,
-                                "time": elapsed,
+                                "time": (time.monotonic() - start) * 1000,
                                 "exception": (
                                     "robots.txt response at "
                                     f"{response.url} did not contain a "
@@ -374,7 +392,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                         "index_content_type": index_content_type,
                         "index_truncated": index_truncated,
                         "content": None,
-                        "time": elapsed,
+                        "time": (time.monotonic() - start) * 1000,
                         "exception": (
                             f"robots.txt exceeds {MAX_ROBOTS_BYTES} bytes"
                             if truncated else None
@@ -398,7 +416,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                     "index_content_type": index_content_type,
                     "index_truncated": index_truncated,
                     "content": None,
-                    "time": elapsed,
+                    "time": (time.monotonic() - start) * 1000,
                     "exception": None,
                     "redirect_count": redirect_count,
                     "meta_tags": meta_tags,
@@ -418,6 +436,27 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
             asyncio.TimeoutError,
         ) as e:
             last_exception = e
+            if attempt_status is not None:
+                return {
+                    "status_code": attempt_status,
+                    "result": "ROBOTS_READ_TIMEOUT",
+                    "has_robots": 1 if attempt_robot_bytes else None,
+                    "protocol": protocol,
+                    "index_content_type": index_content_type,
+                    "index_truncated": index_truncated,
+                    "content": None,
+                    "time": (time.monotonic() - start) * 1000,
+                    "exception": exception_message(e),
+                    "redirect_count": attempt_redirect_count,
+                    "robot_bytes": attempt_robot_bytes,
+                    "robots_truncated": True,
+                    "meta_tags": meta_tags,
+                    "meta_tags_truncated": meta_tags_truncated,
+                    "index_response_status": index_response_status,
+                    "index_last_exception": index_last_exception,
+                    "index_error": index_error,
+                    "index_exception": index_exception
+                }
             continue
 
         # Unexpected exception
@@ -435,7 +474,7 @@ async def fetch_robot(session, domain, on_robot_chunk=None):
                 "index_content_type": index_content_type,
                 "index_truncated": index_truncated,
                 "content": None,
-                "time": None,
+                "time": (time.monotonic() - start) * 1000,
                 "exception": str(e),
                 "redirect_count": redirect_count,
                 "meta_tags": meta_tags,
@@ -505,7 +544,23 @@ async def process_domain(
                 robot_parser = StreamingRobotParser(fetch_id, parsed_conn)
             robot_parser.feed(chunk)
 
-    result = await fetch_robot(session, domain, consume_robot_chunk)
+    try:
+        async with asyncio.timeout(MAX_DOMAIN_CRAWL_SECONDS):
+            result = await fetch_robot(session, domain, consume_robot_chunk)
+    except TimeoutError:
+        result = {
+            "status_code": None,
+            "result": "DOMAIN_TIMEOUT",
+            "has_robots": None,
+            "protocol": None,
+            "index_content_type": None,
+            "index_truncated": None,
+            "redirect_count": None,
+            "exception": (
+                "Domain crawl exceeded "
+                f"{MAX_DOMAIN_CRAWL_SECONDS}-second time limit"
+            ),
+        }
 
     async with db_lock:
         cur = conn.cursor()
@@ -554,8 +609,18 @@ async def process_domain(
                 result.get("robots_truncated", False)
                 or result.get("result") != "SUCCESS"
             )
+            truncation_message = (
+                "Domain crawl exceeded its time limit."
+                if result.get("result") == "DOMAIN_TIMEOUT"
+                else (
+                    "Robots response timed out while being read."
+                    if result.get("result") == "ROBOTS_READ_TIMEOUT"
+                    else None
+                )
+            )
             byte_count, _ = robot_parser.finish(
-                robot_truncated
+                robot_truncated,
+                truncation_message
             )
             cur.execute("""
                 UPDATE fetches
@@ -570,10 +635,14 @@ async def process_domain(
                 fetch_id
             ))
         else:
-            cur.execute(
-                "UPDATE fetches SET completed=1 WHERE fetch_id=?",
-                (fetch_id,)
-            )
+            cur.execute("""
+                UPDATE fetches
+                SET truncated=?, completed=1
+                WHERE fetch_id=?
+            """, (
+                int(result.get("robots_truncated", False)),
+                fetch_id
+            ))
 
         conn.commit()
         cur.close()

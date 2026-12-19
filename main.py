@@ -52,7 +52,8 @@ async def main():
     print(f"User Agent: {USER_AGENT}")
     print(f"Concurrency: {CONCURRENCY}")
     print(f"Limit per host: {LIMIT_PER_HOST}")
-    print(f"Timeout: {TIMEOUT} seconds")
+    print(f"Socket connect/read timeout: {TIMEOUT} seconds")
+    print(f"Maximum time per domain: {MAX_DOMAIN_CRAWL_SECONDS} seconds")
     print(f"Max domains to crawl: {MAX_DOMAINS if MAX_DOMAINS else 'Unlimited'}")
     print(f"Excluded domains: {len(excluded_domains)}")
 
@@ -99,6 +100,24 @@ async def main():
         TRANCO_FILE = download_latest_tranco_list(crawl_dir)
     elif args.resume:
         TRANCO_FILE = snapshots[-1]
+    source_snapshot = (
+        TRANCO_FILE.name
+        if not skip_crawl else None
+    )
+    crawl_configuration = (
+        {
+            "user_agent": USER_AGENT,
+            "concurrency": CONCURRENCY,
+            "limit_per_host": LIMIT_PER_HOST,
+            "socket_connect_timeout_seconds": TIMEOUT,
+            "socket_read_timeout_seconds": TIMEOUT,
+            "max_domain_crawl_seconds": MAX_DOMAIN_CRAWL_SECONDS,
+            "max_domains": MAX_DOMAINS,
+            "excluded_domain_count": len(excluded_domains),
+            "resume": args.resume,
+        }
+        if not skip_crawl else None
+    )
 
     #check if master database exists, if not create it
     print(f"Checking for master domain database at: {master_domain_db_path}")
@@ -190,11 +209,29 @@ async def main():
     dump_master_domains_csv(master_domain_db_path, master_domains_csv_path)
 
     #generate validation sample
+    validation_info = None
     if args.validate:
         validation_seed = random.SystemRandom().randrange(1_000_000)
         print(f"Generating crawl validation sample with seed {validation_seed}...")
         single_crawl_validation(
             validation_seed, 100, base_dir, crawl_id, upload=False
+        )
+        validation_info = {
+            "generated": True,
+            "seed": validation_seed,
+            "requested_sample_size": 100,
+        }
+
+    validation_metadata_path = crawl_dir / "validation.txt"
+    if not skip_crawl or not validation_metadata_path.exists():
+        write_crawl_metadata(
+            crawl_db_path,
+            master_domain_db_path,
+            crawl_dir,
+            crawl_id,
+            crawl_configuration,
+            validation_info,
+            source_snapshot,
         )
 
     #pack up the data and export

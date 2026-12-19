@@ -4,7 +4,7 @@ Web crawler to examine Robots Exclusion Protocol (REP) implementation in the top
 
 ## Description
 
-Python project utilizing the [TRANCO list](https://tranco-list.eu/) to identify the top web domains, and then queries them for Robots Exclusion Protocol (REP) implementations using the standards in [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html), as well as \<meta\> tags in HTML text described by the [Web Robots Pages](https://www.robotstxt.org/). Crawl data is stored in `/data` as SQLite databases and CSV files. The validation script creates small samples for manual browser checks. Crawl result directories are included in `.gitignore` as a full 1 million domain crawl creates a lot of data. At the end of a crawl, the databases and CSV files are compressed and uploaded to a connected Cloudflare R2 bucket.
+Python project utilizing the [TRANCO list](https://tranco-list.eu/) to identify the top web domains, and then queries them for Robots Exclusion Protocol (REP) implementations using the standards in [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html), as well as \<meta\> tags in HTML text described by the [Web Robots Pages](https://www.robotstxt.org/). Crawl data is stored in `/data` as SQLite databases and CSV files. The validation script creates small samples for manual browser checks. Crawl result directories are included in `.gitignore` as a full 1 million domain crawl creates a lot of data. At the end of a crawl, the databases, CSV files, and `validation.txt` run manifest are compressed and uploaded to a connected Cloudflare R2 bucket.
 
 The main data gathering performed for the study was through a virtual machine hosted by Hetzner in Helsinki, Finland. The data gathered through web crawling has been made available at [repcrawler.download](https://repcrawler.download)
 
@@ -35,6 +35,7 @@ During the process of testing the crawler and gathering data several domains hav
 - `/data/[crawl_id]/tranco_list_[timestamp].csv` is the saved Tranco snapshot used for that crawl.
 - `/data/[crawl_id]/metadata.sqlite` stores crawl state, domain IDs, fetch results, response metadata, hashes, and checkpoints.
 - `/data/[crawl_id]/parsed.sqlite` stores robots groups, user agents, directives, and diagnostics.
+- `/data/[crawl_id]/validation.txt` records crawl configuration, state, fetch counts, validation sample metadata, and the domains contacted.
 - `/data/[crawl_id]/validation_sample_[crawl_id]_seed_[seed].csv` stores the seeded crawl validation sample.
 - `/data/[crawl_id]/output/` stores the generated CSV files:
 	- `[crawl_id]_crawl_data.csv`

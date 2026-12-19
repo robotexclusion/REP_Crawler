@@ -33,7 +33,8 @@ async def recall(Domain_List, max_domains, seed_value):
     print(f"User Agent: {USER_AGENT}")
     print(f"Concurrency: {CONCURRENCY}")
     print(f"Limit per host: {LIMIT_PER_HOST}")
-    print(f"Timeout: {TIMEOUT} seconds")
+    print(f"Socket connect/read timeout: {TIMEOUT} seconds")
+    print(f"Maximum time per domain: {MAX_DOMAIN_CRAWL_SECONDS} seconds")
     print(f"Max domains to crawl: {MAX_DOMAINS}")
 
     #Generate a unique crawl ID
@@ -141,6 +142,29 @@ async def recall(Domain_List, max_domains, seed_value):
     with (base_dir / f"validation_seed_{seed_value}.txt").open("w") as f:
         f.write(f"Validation seed value: {seed_value}\n")
         f.write(f"Validation sample size: {len(Domain_List)}\n")
+
+    write_crawl_metadata(
+        crawl_db_path,
+        master_domain_db_path,
+        crawl_dir,
+        crawl_id,
+        {
+            "user_agent": USER_AGENT,
+            "concurrency": CONCURRENCY,
+            "limit_per_host": LIMIT_PER_HOST,
+            "socket_connect_timeout_seconds": TIMEOUT,
+            "socket_read_timeout_seconds": TIMEOUT,
+            "max_domain_crawl_seconds": MAX_DOMAIN_CRAWL_SECONDS,
+            "max_domains": MAX_DOMAINS,
+            "excluded_domain_count": 0,
+            "crawl_type": "validation_recall",
+        },
+        {
+            "generated": True,
+            "seed": seed_value,
+            "sample_size": len(Domain_List),
+        },
+    )
 
     #pack up the data and export
     upload_crawl(crawl_id, base_dir)

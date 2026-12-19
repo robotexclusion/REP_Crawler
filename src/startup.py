@@ -6,7 +6,9 @@ import argparse
 import requests
 import sqlite3
 import csv
+import json
 from pathlib import Path
+from datetime import datetime, timezone
 
 #grab the dotenv if there is one
 try:
@@ -275,6 +277,101 @@ def finish_crawl(conn, crawl_id):
         (crawl_id,)
     )
     conn.commit()
+
+
+def write_crawl_metadata(
+    crawl_db_path,
+    master_domain_db_path,
+    crawl_dir,
+    crawl_id,
+    configuration,
+    validation_info=None,
+    source_snapshot=None,
+):
+    connection = sqlite3.connect(crawl_db_path)
+    try:
+        connection.execute(
+            "ATTACH DATABASE ? AS master_domains",
+            (str(master_domain_db_path),)
+        )
+        crawl = connection.execute(
+            """
+            SELECT started, finished, status, last_rank, completed_domains
+            FROM crawl WHERE crawl_id=?
+            """,
+            (crawl_id,)
+        ).fetchone()
+        if crawl is None:
+            raise ValueError(
+                f"Crawl metadata not found for crawl ID {crawl_id}"
+            )
+
+        fetch_counts = connection.execute(
+            """
+            SELECT
+                COUNT(*),
+                COUNT(DISTINCT domain_id),
+                COALESCE(SUM(completed), 0),
+                COALESCE(SUM(completed = 0), 0)
+            FROM fetches
+            WHERE crawl_id=?
+            """,
+            (crawl_id,)
+        ).fetchone()
+        contacted_domains = connection.execute(
+            """
+            SELECT DISTINCT master_domains.master_domain_names.domain_name
+            FROM fetches
+            JOIN domains ON fetches.domain_id = domains.domain_id
+            JOIN master_domains.master_domain_names ON
+                domains.master_domain_id =
+                    master_domains.master_domain_names.master_domain_id
+            WHERE fetches.crawl_id=?
+            ORDER BY master_domains.master_domain_names.domain_name
+            """,
+            (crawl_id,)
+        )
+
+        metadata_path = Path(crawl_dir) / "validation.txt"
+        with metadata_path.open("w", encoding="utf-8") as metadata_file:
+            metadata_file.write("REP Crawler run metadata\n")
+            metadata_file.write("========================\n")
+            metadata_file.write(f"crawl_id: {crawl_id}\n")
+            metadata_file.write(
+                "metadata_generated_at: "
+                f"{datetime.now(timezone.utc).isoformat()}\n"
+            )
+            metadata_file.write(f"started_at: {crawl[0]}\n")
+            metadata_file.write(f"finished_at: {crawl[1]}\n")
+            metadata_file.write(f"status: {crawl[2]}\n")
+            metadata_file.write(f"last_rank: {crawl[3]}\n")
+            metadata_file.write(f"checkpointed_domains: {crawl[4]}\n")
+            metadata_file.write("\nConfiguration:\n")
+            metadata_file.write(json.dumps(
+                configuration or {
+                    "recorded": False,
+                    "note": "Configuration unavailable for export-only run",
+                },
+                indent=2
+            ))
+            metadata_file.write("\n\nValidation sample:\n")
+            metadata_file.write(
+                json.dumps(validation_info or {"generated": False}, indent=2)
+            )
+            metadata_file.write(f"\n\nsource_snapshot: {source_snapshot}\n")
+            metadata_file.write(f"fetch_attempts: {fetch_counts[0]}\n")
+            metadata_file.write(
+                f"unique_domains_contacted: {fetch_counts[1]}\n"
+            )
+            metadata_file.write(f"completed_fetches: {fetch_counts[2]}\n")
+            metadata_file.write(f"incomplete_fetches: {fetch_counts[3]}\n")
+            metadata_file.write("\ndomains_contacted:\n")
+            for (domain_name,) in contacted_domains:
+                metadata_file.write(f"{domain_name}\n")
+        return metadata_path
+    finally:
+        connection.close()
+
 
 #checkpoint caching
 def checkpoint_crawl(conn, crawl_id, rank):
